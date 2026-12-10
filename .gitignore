@@ -1,0 +1,28 @@
+# Secrets / sensitive local config — never commit
+.env
+.env.local
+.env.*.local
+.envrc
+.dev.vars
+*.dev.local
+*.local.*
+*.pem
+*.key
+secrets/
+
+# Keep example/template files
+!.env.example
+!.envrc.example
+!*.dev.local.example
+
+node_modules/
+
+# Scratch: temp files and the tests' fixtures
+.temp/
+
+# Harness EnterWorktree scratch
+.claude/worktrees/
+
+# OS / editor cruft
+.DS_Store
+.projectile

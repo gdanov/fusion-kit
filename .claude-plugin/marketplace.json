@@ -1,0 +1,13 @@
+{
+  "name": "fusion-kit-marketplace",
+  "description": "fusion-kit: safe Autodesk Fusion scripting through its MCP server",
+  "owner": { "name": "gdanov" },
+  "plugins": [
+    {
+      "name": "fusion-kit",
+      "source": "./",
+      "description": "Locked client, busy detection from Fusion's logs, guard hooks for the autodesk-fusion and computer-use MCP servers, and the fusion skill",
+      "category": "cad"
+    }
+  ]
+}

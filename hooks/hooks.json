@@ -1,0 +1,27 @@
+{
+  "description": "Fusion safety: route Fusion MCP execute/update through the locked client, block reads while Fusion is busy, block computer-use input into Fusion",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__autodesk-fusion__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun \"${CLAUDE_PLUGIN_ROOT}/dist/fusion-mcp-guard.js\" || { echo 'fusion-kit guard could not run (is bun on PATH?); denying to be safe' >&2; exit 2; }",
+            "timeout": 20
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__computer-use__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun \"${CLAUDE_PLUGIN_ROOT}/dist/computer-use-guard.js\" || { echo 'fusion-kit guard could not run (is bun on PATH?); denying to be safe' >&2; exit 2; }",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
