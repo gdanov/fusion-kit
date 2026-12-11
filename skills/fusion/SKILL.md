@@ -50,6 +50,11 @@ Save the drawing before any risky call. One drawing operation per script. Detail
 
 - The CAM product exists only after the Manufacture workspace was opened once; switch back to Design before the next MCP call.
 - Generate one operation per script. Poll `isGenerating` / `isGenerationCompleted` in later short scripts; do not wait inside one script.
+- Never call a toolpath correct or safe: the API cannot read cutter positions and you cannot see Fusion's dialogs. Report what the API returned (`hasError`, `hasWarning`, `operationState`) and ask the user to run Simulate with stock and collision checks.
+- Set parameters by name with `parameters.itemByName(…).expression`; string values need inner single quotes (`"'climb'"`). `nc_program_output_folder` takes forward slashes; post parameters take no units.
+- Post only after every operation in the NC program generated without error. Then check `app.hasActiveJobs` in later short scripts until it is false.
+- Start a job from an existing project's setups or saved operation templates. When a sequence has passed a real cut, offer to save it as a template.
+- API details and sources, not yet run on a live Fusion: [references/cam-traps.md](references/cam-traps.md).
 
 ## Busy, hung or crashed
 
