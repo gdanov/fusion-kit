@@ -7,7 +7,7 @@ Claude Code plugin for scripting Autodesk Fusion through its local MCP server (`
 - **Client** (`skills/fusion/scripts/fusion.js`): sends a TypeScript Fusion script or one MCP tool call. It refuses while a lock is held or Fusion's logs show a call, a drawing command or an AcCore prompt in progress. It takes a per-machine lock, tags the script with a run id, and keeps the lock as `possibly-running` when no response comes, so nothing is resent into a busy Fusion.
 - **Hooks** (`hooks/hooks.json`, PreToolUse):
   - `mcp__autodesk-fusion__.*`: denies `fusion_mcp_execute`, `fusion_mcp_update` and any tool not on the allow list (they must go through the client); denies `fusion_mcp_read` and `fusion_mcp_electronics_read` while a lock exists or Fusion is busy.
-  - `mcp__computer-use__.*`: denies clicks, typing, keys, drags, scrolls and menus into Fusion; screenshots stay allowed.
+  - `mcp__computer-use__.*`: denies clicks, typing, keys, drags, scrolls and menus into Fusion while the client lock exists or Fusion's logs show an MCP execute or read in progress; otherwise they pass, for work the MCP server cannot do. Open drawing commands and AcCore prompts do not block them. Screenshots always pass.
   - A hook never answers "allow": a call it lets through goes through the normal permission flow. A hook that cannot read its input or fails denies; a hook that cannot start (no `bun` on `PATH`) blocks the call with exit code 2. Every decision is appended to the audit log.
 - **Skill** `fusion`: how to call Fusion safely, script conventions, drawing and CAM traps, and what to do when Fusion is busy, hung or crashed.
 

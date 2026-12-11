@@ -28,7 +28,7 @@ Fusion's MCP server (`http://127.0.0.1:27182/mcp`) runs every call at once: call
 - Design API units are cm and radians. Drawing sheet coordinates are mm.
 - `TemporaryBRepManager.createFromFile` reads SAT/SMT, not STEP. `addCenterPointRectangle` adds no horizontal/vertical constraints; add them before dimensioning or the solver rotates it.
 - Call scripts with the Design workspace active. A call while Manufacture (CAM) was active crashed the connector wrapper.
-- A modal dialog (including "Recovered Documents" after a crash) blocks every script. An open command dialog blocks modifying scripts; read-only ones still run. Ask the user to close dialogs, or end a command with `ui.terminateActiveCommand()`.
+- A modal dialog (including "Recovered Documents" after a crash) blocks every script. An open command dialog blocks modifying scripts; read-only ones still run. Close command dialogs with computer-use or end a command with `ui.terminateActiveCommand()`; ask the user about "Recovered Documents" (it decides which recovered work is kept).
 - Save only when needed, once per script. A scripted save that collided with Fusion's autosave crashed Fusion.
 
 ## Drawings
@@ -63,7 +63,7 @@ Save the drawing before any risky call. One drawing operation per script. Detail
 - Use it only when all hold: `--status` shows the AcCore prompt as the only busy reason, a text or drawing call of yours just returned, and nothing else is running. The client refuses (exit 3) when a lock is held, an MCP execute or read is open, or a drawing command is open. It never runs automatically.
 - The same prompt appears while the user drags a window selection in the drawing canvas; recovering then cancels the user's action. If a call of yours did not just return, ask the user instead.
 - It cancels the pending command. A text added by `Texts.add` was committed in the call and normally stays; verify it afterwards (export a PDF). Tell the user you ran it and what `--status` showed.
-- Exit 0: the prompt cleared. Exit 6: still stuck; do not resend, ask the user to press Esc in the Fusion drawing window, then check `--status`.
+- Exit 0: the prompt cleared. Exit 6: still stuck; do not resend. Press Esc in the Fusion drawing window (computer-use, see "UI input in Fusion"; a user's Esc cleared it, an agent's is untested) or ask the user to, then check `--status`.
 - On a live Fusion (2026-12-10) `terminateActiveCommand` did not reach the MTEXT corner prompt left by `Texts.add`.
 
 ### MTEXT echo exemption (opt-in, supervised test)
@@ -81,7 +81,10 @@ Save the drawing before any risky call. One drawing operation per script. Detail
 
 `bun scripts/fusion.js --watch [--since <n>] [--no-color]` prints one live stream until Ctrl-C, as `HH:MM:SS [source] text`: MCP execute/read start and end (with the fusion-kit run id), errors and autosave starts from the AppLogFile (`app`, follows a new AppLogFile after a Fusion restart), every AcCore line (`accore`, stamped with the time it was read), drawing command start/finish (`draw`), the hook audit log (`hook`), lock changes (`lock`) and the busy state whenever it changes (`state`). It starts with the last `n` (default 10) relevant lines of each log. It only reads files; it never sends anything to Fusion. Suggest it to the user who wants to follow what Fusion and the agents are doing. Agents check `--status`, never `--watch`: it does not exit.
 
-## No UI input in Fusion
+## UI input in Fusion (computer-use)
 
-- No computer-use clicks, typing, keys, drags, scrolls or menus in Fusion; a hook denies them. Screenshots are allowed for checking a result.
+- Prefer API scripts. Use computer-use clicks, typing, keys, drags, scrolls and menus in Fusion for what the MCP server and the API cannot do.
+- A hook denies UI input into Fusion while the client lock exists or Fusion's AppLogFile shows an MCP execute or read in progress: input during a running script races it. Never start a script while you are mid-way through UI work, and never send UI input from one agent while another may run the client. Screenshots always pass.
+- Drawing commands and AcCore prompts do not block UI input (UI work opens them itself), but they make the client refuse scripts as busy. Finish or cancel every UI command (Esc, close its dialog) before the next script, then check `--status`.
+- After UI edits to a drawing view, the API reports stale view geometry until the drawing is closed and reopened (see [references/drawing-traps.md](references/drawing-traps.md)).
 - Never resize, maximize or move the Fusion window.

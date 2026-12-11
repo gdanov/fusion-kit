@@ -87,53 +87,107 @@ describe("fusion-mcp-guard", () => {
 describe("computer-use-guard", () => {
   const notFront = { FUSION_KIT_FRONTMOST: "Firefox org.mozilla.firefox" };
   const fusionFront = { FUSION_KIT_FRONTMOST: `Autodesk Fusion ${FUSION_APP}` };
-  const cases: ReadonlyArray<readonly [string, unknown, Record<string, string>, Decision]> = [
-    ["app_click", { app: FUSION_APP, coordinate: [1, 1] }, notFront, "deny"],
-    ["app_type", { app: FUSION_APP, text: "x" }, notFront, "deny"],
-    ["app_key", { app: FUSION_APP, combo: "escape" }, notFront, "deny"],
-    ["app_drag", { app: FUSION_APP }, notFront, "deny"],
-    ["app_scroll", { app: FUSION_APP, dy: 1 }, notFront, "deny"],
-    ["app_menu", { app: FUSION_APP, path: ["File"] }, notFront, "deny"],
-    ["app_click", { app: "com.apple.TextEdit", coordinate: [1, 1] }, notFront, "pass"],
-    ["app_screenshot", { app: FUSION_APP }, notFront, "pass"],
-    ["app_batch", { app: FUSION_APP, actions: [{ action: "screenshot" }, { action: "zoom" }] }, notFront, "pass"],
-    ["app_batch", { app: FUSION_APP, actions: [{ action: "screenshot" }, { action: "click" }] }, notFront, "deny"],
-    ["left_click", { coordinate: [1, 1] }, fusionFront, "deny"],
-    ["type", { text: "x" }, fusionFront, "deny"],
-    ["key", { text: "Escape" }, fusionFront, "deny"],
-    ["left_click", { coordinate: [1, 1] }, notFront, "pass"],
-    ["computer_batch", { actions: [{ action: "screenshot" }, { action: "left_click" }] }, fusionFront, "deny"],
-    ["computer_batch", { actions: [{ action: "screenshot" }, { action: "zoom" }] }, fusionFront, "pass"],
-    ["screenshot", {}, fusionFront, "pass"],
+  type FusionState = "idle" | "locked" | "exec" | "read";
+  const setState = (f: Fixture, state: FusionState): void =>
+    state === "locked"
+      ? writeFileSync(
+          join(f.stateDir, "fusion.lock"),
+          JSON.stringify({ pid: process.pid, runId: "r1", tool: "fusion_mcp_execute", script: null, sha256: null, startedAt: "t", startedStamp: logStamp(new Date()), appLog: f.appLog, state: "running" }),
+        )
+      : state === "exec"
+        ? appendLog(f, appLine.start("x"))
+        : state === "read"
+          ? appendLog(f, appLine.readStart())
+          : undefined;
+
+  const fusionInputs: ReadonlyArray<readonly [string, unknown, Record<string, string>]> = [
+    ["app_click", { app: FUSION_APP, coordinate: [1, 1] }, notFront],
+    ["app_type", { app: FUSION_APP, text: "x" }, notFront],
+    ["app_key", { app: FUSION_APP, combo: "escape" }, notFront],
+    ["app_drag", { app: FUSION_APP }, notFront],
+    ["app_scroll", { app: FUSION_APP, dy: 1 }, notFront],
+    ["app_menu", { app: FUSION_APP, path: ["File"] }, notFront],
+    ["app_batch", { app: FUSION_APP, actions: [{ action: "screenshot" }, { action: "click" }] }, notFront],
+    ["left_click", { coordinate: [1, 1] }, fusionFront],
+    ["type", { text: "x" }, fusionFront],
+    ["key", { text: "Escape" }, fusionFront],
+    ["computer_batch", { actions: [{ action: "screenshot" }, { action: "left_click" }] }, fusionFront],
+  ];
+  const neverFusionInput: ReadonlyArray<readonly [string, unknown, Record<string, string>]> = [
+    ["app_click", { app: "com.apple.TextEdit", coordinate: [1, 1] }, notFront],
+    ["app_screenshot", { app: FUSION_APP }, notFront],
+    ["app_batch", { app: FUSION_APP, actions: [{ action: "screenshot" }, { action: "zoom" }] }, notFront],
+    ["left_click", { coordinate: [1, 1] }, notFront],
+    ["computer_batch", { actions: [{ action: "screenshot" }, { action: "zoom" }] }, fusionFront],
+    ["screenshot", {}, fusionFront],
+  ];
+  const cases: ReadonlyArray<readonly [string, unknown, Record<string, string>, FusionState, Decision]> = [
+    ...fusionInputs.flatMap(([tool, input, env]) =>
+      (["idle", "locked", "exec", "read"] as const).map((s): readonly [string, unknown, Record<string, string>, FusionState, Decision] => [
+        tool,
+        input,
+        env,
+        s,
+        s === "idle" ? "pass" : "deny",
+      ]),
+    ),
+    ...neverFusionInput.flatMap(([tool, input, env]) =>
+      (["idle", "locked"] as const).map((s): readonly [string, unknown, Record<string, string>, FusionState, Decision] => [tool, input, env, s, "pass"]),
+    ),
   ];
 
   test.each(
-    cases.map(([tool, input, env, want]): readonly [string, string, unknown, Record<string, string>, Decision] => [
-      `${tool} ${JSON.stringify(input)} front=${env.FUSION_KIT_FRONTMOST} -> ${want}`,
+    cases.map(([tool, input, env, state, want]): readonly [string, string, unknown, Record<string, string>, FusionState, Decision] => [
+      `${tool} ${JSON.stringify(input)} front=${env.FUSION_KIT_FRONTMOST} ${state} -> ${want}`,
       tool,
       input,
       env,
+      state,
       want,
     ]),
   )(
     "%s",
-    (_name, tool, input, env, want) =>
+    (_name, tool, input, env, state, want) =>
       run(
         Effect.gen(function* () {
-          const r = yield* decide(CU_HOOK, `mcp__computer-use__${tool}`, input, envFor(fixture(), env));
+          const f = fixture();
+          setState(f, state);
+          const r = yield* decide(CU_HOOK, `mcp__computer-use__${tool}`, input, envFor(f, env));
           expect(r.decision).toBe(want);
           expect(r.code).toBe(0);
         }),
       ),
   );
 
-  test("real frontmost lookup (lsappinfo) works and lets non-Fusion clicks pass", () =>
+  test("deny reason names the lock and the --status command", () =>
     run(
       Effect.gen(function* () {
-        const front = Bun.spawnSync(["lsappinfo", "info", Bun.spawnSync(["lsappinfo", "front"]).stdout.toString().trim()]).stdout.toString();
-        const fusionIsFront = /fusion/i.test(front);
+        const f = fixture();
+        setState(f, "locked");
+        const r = yield* decide(CU_HOOK, "mcp__computer-use__app_click", { app: FUSION_APP }, envFor(f));
+        expect(r.reason).toContain("holds the lock");
+        expect(r.reason).toContain("--status");
+      }),
+    ));
+
+  test("an open drawing command or AcCore prompt does not block UI input", () =>
+    run(
+      Effect.gen(function* () {
+        const f = fixture();
+        writeFileSync(join(f.logDir, "FusionDrawing.log"), `${logStamp(new Date())} I .${process.pid} cmd will Start: MTEXT\n`);
+        const read = yield* decide(FUSION_HOOK, "mcp__autodesk-fusion__fusion_mcp_read", {}, envFor(f));
+        const r = yield* decide(CU_HOOK, "mcp__computer-use__app_click", { app: FUSION_APP }, envFor(f));
+        expect(read.decision).toBe("deny");
+        expect(r.decision).toBe("pass");
+      }),
+    ));
+
+  test("real frontmost lookup (lsappinfo) works; clicks pass while idle", () =>
+    run(
+      Effect.gen(function* () {
         const r = yield* decide(CU_HOOK, "mcp__computer-use__left_click", { coordinate: [1, 1] }, envFor(fixture()));
-        expect(r.decision).toBe(fusionIsFront ? "deny" : "pass");
+        expect(r.decision).toBe("pass");
+        expect(r.code).toBe(0);
       }),
     ));
 });
@@ -156,7 +210,7 @@ describe("audit log", () => {
         expect(lines).toHaveLength(5);
         expect(lines[0]).toMatch(new RegExp(`^${ISO} fusion-mcp-guard mcp__autodesk-fusion__fusion_mcp_execute deny Direct fusion_mcp_execute is blocked\\.$`));
         expect(lines[1]).toMatch(new RegExp(`^${ISO} fusion-mcp-guard mcp__autodesk-fusion__fusion_mcp_read allow read: no client lock, Fusion idle$`));
-        expect(lines[2]).toMatch(new RegExp(`^${ISO} computer-use-guard mcp__computer-use__app_click deny app_click into Autodesk Fusion is blocked: `));
+        expect(lines[2]).toMatch(new RegExp(`^${ISO} computer-use-guard mcp__computer-use__app_click allow app_click into Fusion: no client lock, no MCP call in flight$`));
         expect(lines[3]).toMatch(new RegExp(`^${ISO} computer-use-guard mcp__computer-use__list_apps allow no input into Fusion$`));
         expect(lines[4]).toMatch(new RegExp(`^${ISO} fusion-mcp-guard - deny fusion-kit hook could not read its input: `));
         expect(lines.every((l) => l.length < 260)).toBe(true);

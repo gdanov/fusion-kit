@@ -15993,7 +15993,7 @@ var tick2 = tick;
 // .claude-plugin/plugin.json
 var plugin_default = {
   name: "fusion-kit",
-  version: "0.1.0",
+  version: "0.2.0",
   description: "Safe scripting of Autodesk Fusion through its local MCP server: locked client, busy detection from Fusion's logs, guard hooks, and the fusion skill",
   author: {
     name: "gdanov"

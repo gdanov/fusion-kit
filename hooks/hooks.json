@@ -1,5 +1,5 @@
 {
-  "description": "Fusion safety: route Fusion MCP execute/update through the locked client, block reads while Fusion is busy, block computer-use input into Fusion",
+  "description": "Fusion safety: route Fusion MCP execute/update through the locked client, block reads while Fusion is busy, block computer-use input into Fusion while an MCP call may run",
   "hooks": {
     "PreToolUse": [
       {

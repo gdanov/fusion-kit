@@ -12503,6 +12503,8 @@ import { homedir } from "os";
 import { dirname, join as join3, resolve } from "path";
 var findPluginRoot = (dir) => existsSync(join3(dir, ".claude-plugin", "plugin.json")) || dirname(dir) === dir ? dir : findPluginRoot(dirname(dir));
 var kitRoot = findPluginRoot(import.meta.dir);
+var clientPath = () => import.meta.path.endsWith(".js") ? join3(kitRoot, "skills", "fusion", "scripts", "fusion.js") : join3(kitRoot, "cli", "fusion.ts");
+var clientCommand = () => `bun ${/\s/.test(clientPath()) ? `"${clientPath()}"` : clientPath()}`;
 var stateDir = () => process.env.FUSION_KIT_STATE_DIR ?? join3(homedir(), "Library", "Caches", "fusion-kit");
 var lockPath = () => join3(stateDir(), "fusion.lock");
 var fusionDataRoot = () => process.env.FUSION_KIT_FUSION_DATA ?? join3(homedir(), "Library/Application Support/Autodesk/Autodesk Fusion 360");
@@ -12668,7 +12670,15 @@ var frontmost = pipe(fromNullable(process.env.FUSION_KIT_FRONTMOST), match2({
   }), filterOrFail2((s) => s !== "", () => ({ message: "could not tell the frontmost app" })))
 }));
 var unsafeActions = (actions, safe) => some3(actions ?? [], (a) => !safe.includes(a.action));
-var denyFusion = (what) => deny(`${what} into Autodesk Fusion is blocked: no computer-use input in Fusion (clicks there have resized the window and raced MCP scripts). Use Fusion API scripts via the fusion skill; screenshots stay allowed. Ask the user if UI work is unavoidable.`);
+var mcpInFlight = gen2(function* () {
+  const lock = yield* readLock;
+  const status = yield* readStatus;
+  return isSome2(lock) ? some2(`fusion-kit run ${lock.value.runId} holds the lock ${lockPath()} (${lock.value.state} since ${lock.value.startedAt})`) : status.openExec + status.openRead > 0 ? some2(`${status.openExec} MCP execute and ${status.openRead} MCP read call(s) started and not finished (AppLogFile)`) : none2();
+});
+var judgeFusionInput = (what) => map10(mcpInFlight, match2({
+  onNone: () => allow(`${what} into Fusion: no client lock, no MCP call in flight`),
+  onSome: (cause) => deny(`${what} into Autodesk Fusion is blocked while an MCP call may run: ${cause}. UI input during a running script races it. Wait for the run to end, check \`${clientCommand()} --status\`, then retry; never force.`)
+}));
 runHook((input) => {
   const tool = input.tool_name.replace(/^mcp__computer-use__/, "");
   return gen2(function* () {
@@ -12676,6 +12686,10 @@ runHook((input) => {
     const appIsFusion = isFusion(a.app ?? "");
     const screenInput = SCREEN_INPUT.includes(tool) || tool === "computer_batch" && unsafeActions(a.actions, SCREEN_BATCH_SAFE);
     const front = screenInput ? yield* frontmost : "";
-    return APP_INPUT.includes(tool) && appIsFusion ? denyFusion(`${tool}`) : tool === "app_batch" && appIsFusion && unsafeActions(a.actions, APP_BATCH_SAFE) ? denyFusion("app_batch with input actions") : screenInput && isFusion(front) ? denyFusion(`${tool} while Fusion is frontmost (${front})`) : allow(screenInput ? `frontmost app is not Fusion (${front})` : "no input into Fusion");
+    const fusionInput = APP_INPUT.includes(tool) && appIsFusion ? some2(tool) : tool === "app_batch" && appIsFusion && unsafeActions(a.actions, APP_BATCH_SAFE) ? some2("app_batch with input actions") : screenInput && isFusion(front) ? some2(`${tool} while Fusion is frontmost (${front})`) : none2();
+    return yield* match2(fusionInput, {
+      onSome: judgeFusionInput,
+      onNone: () => succeed3(allow(screenInput ? `frontmost app is not Fusion (${front})` : "no input into Fusion"))
+    });
   });
 });
